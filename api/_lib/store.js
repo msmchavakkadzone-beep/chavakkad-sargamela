@@ -5,13 +5,16 @@
 // On your own computer: a file, .data/store.json, so nothing is lost between restarts.
 //
 // Keys
-//   sg:no:<number>   one certificate as JSON { no, name, item, position, grade, madrasa, createdAt, batch }
+//   sg:no:<number>   one certificate as JSON { no, name, item, position, grade, madrasa, createdAt, batch, id }
 //   sg:index         sorted set of every number, scored by when it was made
-//   sg:settings      JSON { template, complex, footer, lang, date, venue, madrasas }
+//   sg:settings      JSON { complex, footer, lang, date, venue, frame, madrasas }
 //   sg:img           hash: sig1 | sig2 | seal → picture as a PNG data URL
+//   sg:results       hash: item → JSON { show, showPhoto, photo }: what the public may see of it
+//   sg:photo:<item>  its event photo as JSON { v, data: a JPEG data URL }
 //   sg:try:<what>:<ip>  wrong tries, forgotten after ten minutes
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { Refused } from '../../public/js/rules.js';
 
 const env = process.env;
 const URL_ = env.KV_REST_API_URL || env.UPSTASH_REDIS_REST_URL;
@@ -134,6 +137,7 @@ export async function handle(fn) {
   try {
     return await fn();
   } catch (e) {
+    if (e instanceof Refused) return json({ error: e.message }, 400);
     if (e instanceof HttpError) return json({ error: e.message }, e.status);
     console.error(e);
     return json({ error: 'Something went wrong on the server.' }, 500);
@@ -169,7 +173,6 @@ export async function checkPasscode(req) {
   }
 }
 
-export const clean = (s, max) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 export const KEY = (no) => `sg:no:${no}`;
 export const pairs = (flat) => {
   const o = {};
@@ -180,18 +183,17 @@ export const pairs = (flat) => {
 /* ── settings ── */
 // Each madrasa is "English name | Malayalam name"; the Malayalam part may be left out.
 export const DEFAULTS = {
-  template: 'tiles', // the certificate's design: tiles, poster or quilt
-  qr: false, // the QR code and link to the e-certificate, printed on the certificate
   complex: 'KNM ചാവക്കാട് കോംപ്ലക്സ്',
   name1: 'Muhammedali Thachampara', // Convener
   name2: 'Abdul Latheef', // Chairman
   footer: 'Chavakkad Madrasa Complex',
   lang: 'en',
   date: '', // YYYY-MM-DD, on the posters
+  frame: false, // whether the public photo frame is open
   venue: '', // one or two short lines, on the posters
-  madrasas: ['Thirunallur | തിരുനല്ലൂർ', 'Thiruvatra | തിരുവത്ര', 'Chettuva | ചേറ്റുവ', 'Anjangadi | അഞ്ചങ്ങാടി'],
+  madrasas: ['Al-Furqan Salafi Madrasa, Thirunallur | അൽ ഫുർഖാൻ സലഫി മദ്റസ, തിരുനല്ലൂർ', 'Salafiyya, Thiruvatra | സലഫിയ്യ, തിരുവത്ര', 'Chettuva | ചേറ്റുവ', 'Al-Madrasathul Islahiya, Anjangadi | അൽ മദ്റസത്തുൽ ഇസ്ലാഹിയ, അഞ്ചങ്ങാടി'],
 };
-// The website's lasting address, for the QR code on certificates: Vercel gives the main domain even when the admin
+// The website's lasting address, for the links to certificates: Vercel gives the main domain even when the admin
 // panel is opened on a temporary one. Empty on your own computer, and then the page uses the address it is open on.
 const site = () => (process.env.SITE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '')).replace(/\/+$/, '');
 export async function readSettings() {
